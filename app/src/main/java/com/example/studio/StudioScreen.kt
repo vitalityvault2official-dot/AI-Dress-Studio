@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -51,9 +53,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -149,15 +151,17 @@ fun StudioScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onClearRealImage = viewModel::clearRealImage,
                     onPickStyleImage = {
                         styleImageLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onClearStyleImage = viewModel::clearStyleImage,
                     onPromptChange = viewModel::onEditPromptChanged,
                 )
 
-                // 3. Built-in Internet Style Downloader (for optional Img2Img reference)
+                // 3. Built-in Internet Style Downloader (auto-loads into Right Style / Dress Image box)
                 AnimatedVisibility(visible = uiState.generationMode == GenerationMode.IMG2IMG) {
                     InternetStyleDownloaderCard(
                         urlValue = uiState.styleUrlInput,
@@ -377,7 +381,9 @@ private fun WorkspaceCard(
     onModeSelected: (GenerationMode) -> Unit,
     onAspectRatioSelected: (AspectRatioOption) -> Unit,
     onPickRealImage: () -> Unit,
+    onClearRealImage: () -> Unit,
     onPickStyleImage: () -> Unit,
+    onClearStyleImage: () -> Unit,
     onPromptChange: (String) -> Unit,
 ) {
     Card(
@@ -391,124 +397,81 @@ private fun WorkspaceCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 1. Mode Switcher Tabs at the top of the workspace
+            // Mode Switcher Tabs at the top of the workspace
             ModeSwitcherTabs(
                 selectedMode = uiState.generationMode,
                 onModeSelected = onModeSelected,
             )
 
             if (uiState.generationMode == GenerationMode.IMG2IMG) {
-                // 2. Image-to-Image Mode Layout (Default): Side-by-side two columns
+                // 1. Side-by-Side Image Boxes: Left = Real Image, Right = Style / Dress Image
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    // Left Side: Real Image box
-                    RealImagePanel(
+                    WorkspaceImageBox(
+                        title = stringResource(R.string.panel_real_title),
+                        emptyHint = stringResource(R.string.panel_real_empty),
+                        emptyIcon = Icons.Rounded.PersonOutline,
+                        clearContentDescription = stringResource(R.string.clear_real_image_cd),
                         imageFile = uiState.realImageFile,
-                        onClick = onPickRealImage,
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .testTag("real_image_panel"),
+                        onPick = onPickRealImage,
+                        onClear = onClearRealImage,
+                        boxTestTag = "real_image_panel",
+                        clearTestTag = "clear_real_image_button",
+                        modifier = Modifier.weight(1f),
                     )
 
-                    // Right Side: Edit / Dress Prompt right next to Real Image
-                    Column(
-                        modifier = Modifier
-                            .weight(1.05f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.panel_prompt_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-
-                        OutlinedTextField(
-                            value = uiState.editPrompt,
-                            onValueChange = onPromptChange,
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.prompt_img2img_placeholder),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            },
-                            minLines = 7,
-                            maxLines = 9,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.secondary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                focusedContainerColor = Color(0xFF0E0D16),
-                                unfocusedContainerColor = Color(0xFF0E0D16),
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 192.dp)
-                                .testTag("edit_prompt_input"),
-                        )
-                    }
+                    WorkspaceImageBox(
+                        title = stringResource(R.string.panel_style_title),
+                        emptyHint = stringResource(R.string.panel_style_empty),
+                        emptyIcon = Icons.Rounded.Checkroom,
+                        clearContentDescription = stringResource(R.string.clear_style_image_cd),
+                        imageFile = uiState.styleImageFile,
+                        onPick = onPickStyleImage,
+                        onClear = onClearStyleImage,
+                        boxTestTag = "style_image_panel",
+                        clearTestTag = "clear_style_image_button",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
-                // Optional style reference bar
-                Row(
+                // Edit / Dress Prompt cleanly below the side-by-side image boxes
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (uiState.styleImageFile != null && uiState.styleImageFile.exists()) {
-                            AsyncImage(
-                                model = uiState.styleImageFile,
-                                contentDescription = stringResource(R.string.ref_style_optional),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.secondary,
-                                        RoundedCornerShape(8.dp),
-                                    ),
+                    Text(
+                        text = stringResource(R.string.panel_prompt_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    OutlinedTextField(
+                        value = uiState.editPrompt,
+                        onValueChange = onPromptChange,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.prompt_img2img_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
                             )
-                        }
-                        Text(
-                            text = uiState.styleImageFile?.name
-                                ?: "${stringResource(R.string.ref_style_optional)} (None)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onPickStyleImage,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        },
+                        minLines = 3,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.secondary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                            focusedContainerColor = Color(0xFF0E0D16),
+                            unfocusedContainerColor = Color(0xFF0E0D16),
+                        ),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("style_image_panel"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ref_style_pick),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
-                    }
+                            .fillMaxWidth()
+                            .testTag("edit_prompt_input"),
+                    )
                 }
             } else {
-                // 3. Text-to-Image Mode Layout: Hide Real Image, full-width prompt + Aspect Ratios
+                // Text-to-Image Mode Layout: Hide image boxes, full-width prompt + Aspect Ratios
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -670,23 +633,41 @@ private fun ModeSwitcherTabs(
 }
 
 @Composable
-private fun RealImagePanel(
+private fun WorkspaceImageBox(
+    title: String,
+    emptyHint: String,
+    emptyIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    clearContentDescription: String,
     imageFile: File?,
-    onClick: () -> Unit,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+    boxTestTag: String,
+    clearTestTag: String,
     modifier: Modifier = Modifier,
 ) {
+    val hasImage = imageFile != null && imageFile.exists()
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(10.dp),
+            .border(
+                width = 1.dp,
+                color = if (hasImage) {
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.outline
+                },
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onPick)
+            .padding(10.dp)
+            .testTag(boxTestTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = stringResource(R.string.panel_real_title),
+            text = title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -696,18 +677,44 @@ private fun RealImagePanel(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(192.dp)
+                .height(186.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF0E0D16)),
             contentAlignment = Alignment.Center,
         ) {
-            if (imageFile != null && imageFile.exists()) {
+            if (hasImage) {
                 AsyncImage(
                     model = imageFile,
-                    contentDescription = stringResource(R.string.panel_real_title),
+                    contentDescription = title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+
+                // Top-right Clear ('X') button to remove this image cleanly
+                androidx.compose.material3.IconButton(
+                    onClick = onClear,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(48.dp)
+                        .testTag(clearTestTag),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xCC0B0B11))
+                            .border(1.dp, Color(0x99FF6B7A), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = clearContentDescription,
+                            tint = Color(0xFFFF6B7A),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             } else {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -715,13 +722,13 @@ private fun RealImagePanel(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PersonOutline,
+                        imageVector = emptyIcon,
                         contentDescription = stringResource(R.string.pick_photo_cd),
                         tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
                         modifier = Modifier.size(30.dp),
                     )
                     Text(
-                        text = stringResource(R.string.panel_real_empty),
+                        text = emptyHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

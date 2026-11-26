@@ -10,13 +10,15 @@
     <string name="mode_txt2img">Text to Image</string>
     <string name="panel_real_title">Real Image</string>
     <string name="panel_real_empty">Tap to upload photo from Gallery</string>
+    <string name="panel_style_title">Style / Dress Image</string>
+    <string name="panel_style_empty">Tap to upload dress or style photo</string>
+    <string name="clear_real_image_cd">Remove Real Image</string>
+    <string name="clear_style_image_cd">Remove Style or Dress Image</string>
     <string name="panel_prompt_title">Edit / Dress Prompt</string>
     <string name="prompt_img2img_placeholder">Describe how to edit the uploaded photo (e.g., emerald silk evening gown, studio lighting)</string>
     <string name="prompt_txt2img_label">Text-to-Image Prompt</string>
     <string name="prompt_txt2img_placeholder">Describe a brand new fashion or dress image to generate from scratch using only text…</string>
     <string name="aspect_ratio_label">Aspect Ratio</string>
-    <string name="ref_style_optional">Optional Style Reference</string>
-    <string name="ref_style_pick">Pick Ref</string>
     <string name="downloader_title">Internet Style Downloader</string>
     <string name="downloader_url_label">Image URL (.jpg, .png, .webp)</string>
     <string name="downloader_url_placeholder">https://example.com/reference-dress.jpg</string>

@@ -5,12 +5,14 @@ Complete offline Android application built with Python & KivyMD.
 Compatible with Buildozer + GitHub Actions for arm64-v8a APK compilation.
 
 Supports both:
-- Image-to-Image (img2img, strength 0.60) with side-by-side Real Image + Edit / Dress Prompt
-  and interactive StencilView Before/After comparison slider
+- Image-to-Image (img2img, strength 0.60) with side-by-side Real Image (left) and
+  Style / Dress Image (right), persistent selection with top-right 'X' clear buttons,
+  Edit / Dress Prompt below, and interactive StencilView Before/After comparison slider
 - Text-to-Image (txt2img) with full-width prompt, aspect ratios (1:1, 3:4, 9:16),
   and standard output preview
 """
 
+import json
 import os
 import re
 import shutil
@@ -36,7 +38,7 @@ from kivy.utils import platform
 from kivymd.app import MDApp
 from kivymd.toast import toast
 from kivymd.uix.boxlayout import MDBoxLayout
-from kivymd.uix.button import MDFillRoundFlatIconButton, MDRaisedButton
+from kivymd.uix.button import MDFillRoundFlatIconButton, MDIconButton, MDRaisedButton
 from kivymd.uix.card import MDCard
 from kivymd.uix.filemanager import MDFileManager
 from kivymd.uix.label import MDLabel
@@ -224,6 +226,7 @@ class AIStyleDressStudioApp(MDApp):
         Window.softinput_mode = "below_target"
 
         self._init_storage_dirs()
+        self._load_session_state()
         self._request_android_permissions()
         if platform == "android":
             activity.bind(on_activity_result=self._on_android_activity_result)
@@ -250,10 +253,10 @@ class AIStyleDressStudioApp(MDApp):
         # 1. Custom Offline Model Loader Card
         content.add_widget(self._build_model_loader_card())
 
-        # 2. Mode Switcher Tabs + Dynamic Workspace (img2img vs txt2img)
+        # 2. Mode Switcher Tabs + Persistent Workspace (img2img vs txt2img)
         content.add_widget(self._build_workspace_card())
 
-        # 3. Built-in Internet Style Downloader (optional style reference for img2img)
+        # 3. Built-in Internet Style Downloader (auto-loads into Right Style / Dress Box)
         content.add_widget(self._build_downloader_card())
 
         # 4. Single 'Generate Offline' Button + Progress
@@ -278,8 +281,41 @@ class AIStyleDressStudioApp(MDApp):
         self.inputs_dir = base / "inputs"
         self.styles_dir = base / "styles"
         self.outputs_dir = base / "outputs"
+        self.session_file = base / "session_state.json"
         for folder in (self.models_dir, self.inputs_dir, self.styles_dir, self.outputs_dir):
             folder.mkdir(parents=True, exist_ok=True)
+
+    def _save_session_state(self):
+        try:
+            payload = {
+                "model_path": self.model_path,
+                "real_image_path": self.real_image_path,
+                "style_image_path": self.style_image_path,
+                "prompt_text_value": self.prompt_text_value,
+            }
+            with open(self.session_file, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+        except Exception:
+            pass
+
+    def _load_session_state(self):
+        try:
+            if not self.session_file.is_file():
+                return
+            with open(self.session_file, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            m_path = payload.get("model_path", "")
+            r_path = payload.get("real_image_path", "")
+            s_path = payload.get("style_image_path", "")
+            if m_path and os.path.isfile(m_path):
+                self.model_path = m_path
+            if r_path and os.path.isfile(r_path):
+                self.real_image_path = r_path
+            if s_path and os.path.isfile(s_path):
+                self.style_image_path = s_path
+            self.prompt_text_value = payload.get("prompt_text_value", "")
+        except Exception:
+            pass
 
     def _request_android_permissions(self):
         if platform != "android":
@@ -314,8 +350,13 @@ class AIStyleDressStudioApp(MDApp):
                 adaptive_height=True,
             )
         )
+        initial_model_text = "No .gguf model loaded (e.g., Dress_Editor_Mobile_Q4_0.gguf)"
+        if self.model_path and os.path.isfile(self.model_path):
+            size_gb = os.path.getsize(self.model_path) / (1024.0 ** 3)
+            initial_model_text = f"Loaded: {os.path.basename(self.model_path)} ({size_gb:.2f} GB)"
+
         self.model_status_label = MDLabel(
-            text="No .gguf model loaded (e.g., Dress_Editor_Mobile_Q4_0.gguf)",
+            text=initial_model_text,
             font_style="Body2",
             theme_text_color="Custom",
             text_color=(0.85, 0.85, 0.90, 1),
@@ -352,7 +393,7 @@ class AIStyleDressStudioApp(MDApp):
             adaptive_height=True,
         )
 
-        # 1. Mode Switcher Tabs at top of workspace
+        # Mode Switcher Tabs at top of workspace
         tabs_row = MDBoxLayout(
             orientation="horizontal",
             spacing=dp(8),
@@ -375,10 +416,9 @@ class AIStyleDressStudioApp(MDApp):
         tabs_row.add_widget(self.tab_txt2img_btn)
         card.add_widget(tabs_row)
 
-        # Container swapped dynamically between img2img (2-column) and txt2img (full-width + ratios)
         self.workspace_body = MDBoxLayout(
             orientation="vertical",
-            spacing=dp(10),
+            spacing=dp(12),
             size_hint_y=None,
             adaptive_height=True,
         )
@@ -390,122 +430,124 @@ class AIStyleDressStudioApp(MDApp):
             return
         if hasattr(self, "prompt_input") and self.prompt_input is not None:
             self.prompt_text_value = self.prompt_input.text or ""
+            self._save_session_state()
         self.generation_mode = mode
         self._refresh_workspace_mode()
         self._refresh_output_viewer()
 
+    def _build_image_slot_box(self, title, image_path, on_pick, on_clear, button_text):
+        panel = MDCard(
+            orientation="vertical",
+            padding=dp(8),
+            spacing=dp(6),
+            radius=[dp(12)],
+            md_bg_color=(0.07, 0.07, 0.10, 1),
+            size_hint_x=0.5,
+        )
+        panel.add_widget(
+            MDLabel(
+                text=title,
+                font_style="Subtitle2",
+                bold=True,
+                halign="center",
+                adaptive_height=True,
+            )
+        )
+
+        preview_container = FloatLayout()
+        img_widget = Image(
+            source=image_path if (image_path and os.path.isfile(image_path)) else "",
+            allow_stretch=True,
+            keep_ratio=True,
+            size_hint=(1, 1),
+            pos_hint={"x": 0, "y": 0},
+        )
+        preview_container.add_widget(img_widget)
+
+        has_image = bool(image_path and os.path.isfile(image_path))
+        clear_btn = MDIconButton(
+            icon="close-circle",
+            theme_text_color="Custom",
+            text_color=(1.0, 0.42, 0.48, 1),
+            md_bg_color=(0.08, 0.08, 0.12, 0.85),
+            pos_hint={"right": 0.98, "top": 0.98},
+            opacity=1 if has_image else 0,
+            disabled=not has_image,
+            on_release=lambda *_: on_clear(),
+        )
+        preview_container.add_widget(clear_btn)
+        panel.add_widget(preview_container)
+
+        action_btn = MDRaisedButton(
+            text=button_text,
+            pos_hint={"center_x": 0.5},
+            md_bg_color=(0.20, 0.20, 0.28, 1),
+            on_release=lambda *_: on_pick(),
+        )
+        panel.add_widget(action_btn)
+
+        return panel, img_widget, clear_btn
+
     def _refresh_workspace_mode(self):
         is_img2img = self.generation_mode == "img2img"
 
-        # Update tab button visuals
         self.tab_img2img_btn.md_bg_color = (0.49, 0.36, 0.95, 1) if is_img2img else (0.16, 0.15, 0.22, 1)
         self.tab_txt2img_btn.md_bg_color = (0.49, 0.36, 0.95, 1) if not is_img2img else (0.16, 0.15, 0.22, 1)
 
         self.workspace_body.clear_widgets()
 
         if is_img2img:
-            # 2. Image-to-Image Mode Layout (Default): Side-by-side two-column layout
+            # 1. Side-by-Side Image Boxes: Left = Real Image, Right = Style / Dress Image
             two_col = MDBoxLayout(
                 orientation="horizontal",
                 spacing=dp(10),
                 size_hint_y=None,
-                height=dp(230),
+                height=dp(235),
             )
 
-            # Left Side: Real Image
-            left_panel = MDCard(
-                orientation="vertical",
-                padding=dp(8),
-                spacing=dp(6),
-                radius=[dp(12)],
-                md_bg_color=(0.07, 0.07, 0.10, 1),
-                size_hint_x=0.48,
+            left_panel, self.real_preview, self.real_clear_btn = self._build_image_slot_box(
+                title="Real Image",
+                image_path=self.real_image_path,
+                on_pick=lambda: self.pick_gallery_image("real"),
+                on_clear=self.clear_real_image,
+                button_text="Upload Photo",
             )
-            left_panel.add_widget(
-                MDLabel(
-                    text="Real Image",
-                    font_style="Subtitle2",
-                    bold=True,
-                    halign="center",
-                    adaptive_height=True,
-                )
+            right_panel, self.style_preview, self.style_clear_btn = self._build_image_slot_box(
+                title="Style / Dress Image",
+                image_path=self.style_image_path,
+                on_pick=lambda: self.pick_gallery_image("style"),
+                on_clear=self.clear_style_image,
+                button_text="Upload Dress",
             )
-            self.real_preview = Image(
-                source=self.real_image_path,
-                allow_stretch=True,
-                keep_ratio=True,
-            )
-            left_panel.add_widget(self.real_preview)
-            left_panel.add_widget(
-                MDRaisedButton(
-                    text="Upload Photo",
-                    pos_hint={"center_x": 0.5},
-                    md_bg_color=(0.20, 0.20, 0.28, 1),
-                    on_release=lambda *_: self.pick_gallery_image("real"),
-                )
-            )
-
-            # Right Side: Edit / Dress Prompt right next to the Real Image
-            right_panel = MDCard(
-                orientation="vertical",
-                padding=dp(8),
-                spacing=dp(6),
-                radius=[dp(12)],
-                md_bg_color=(0.07, 0.07, 0.10, 1),
-                size_hint_x=0.52,
-            )
-            right_panel.add_widget(
-                MDLabel(
-                    text="Edit / Dress Prompt",
-                    font_style="Subtitle2",
-                    bold=True,
-                    halign="center",
-                    adaptive_height=True,
-                )
-            )
-            self.prompt_input = MDTextField(
-                text=self.prompt_text_value,
-                hint_text="Describe dress/style edits...",
-                mode="rectangle",
-                multiline=True,
-                size_hint=(1, 1),
-            )
-            self.prompt_input.bind(text=self._on_prompt_text_changed)
-            right_panel.add_widget(self.prompt_input)
 
             two_col.add_widget(left_panel)
             two_col.add_widget(right_panel)
             self.workspace_body.add_widget(two_col)
 
-            # Optional Style Reference indicator for img2img
-            style_row = MDBoxLayout(
-                orientation="horizontal",
-                spacing=dp(8),
-                size_hint_y=None,
-                height=dp(38),
-            )
-            style_name = (
-                os.path.basename(self.style_image_path)
-                if self.style_image_path
-                else "No optional reference image (using prompt + Real Image)"
-            )
-            self.style_ref_label = MDLabel(
-                text=f"Ref Style: {style_name}",
-                font_style="Caption",
-                theme_text_color="Secondary",
-                shorten=True,
-            )
-            style_row.add_widget(self.style_ref_label)
-            style_row.add_widget(
-                MDRaisedButton(
-                    text="Pick Ref",
-                    md_bg_color=(0.20, 0.20, 0.28, 1),
-                    on_release=lambda *_: self.pick_gallery_image("style"),
+            # Edit / Dress Prompt cleanly below the side-by-side image boxes
+            self.workspace_body.add_widget(
+                MDLabel(
+                    text="Edit / Dress Prompt",
+                    font_style="Subtitle2",
+                    bold=True,
+                    theme_text_color="Custom",
+                    text_color=(0.88, 0.70, 0.42, 1),
+                    adaptive_height=True,
                 )
             )
-            self.workspace_body.add_widget(style_row)
+            self.prompt_input = MDTextField(
+                text=self.prompt_text_value,
+                hint_text="Describe dress/style edits for the uploaded Real Image...",
+                mode="rectangle",
+                multiline=True,
+                size_hint_x=1,
+                size_hint_y=None,
+                height=dp(110),
+            )
+            self.prompt_input.bind(text=self._on_prompt_text_changed)
+            self.workspace_body.add_widget(self.prompt_input)
         else:
-            # 3. Text-to-Image Mode Layout: Hide Real Image, expand prompt full width + Aspect Ratios
+            # Text-to-Image Mode Layout: Hide image boxes, full-width prompt + Aspect Ratios
             self.workspace_body.add_widget(
                 MDLabel(
                     text="Text-to-Image Prompt",
@@ -561,6 +603,30 @@ class AIStyleDressStudioApp(MDApp):
 
     def _on_prompt_text_changed(self, _instance, value):
         self.prompt_text_value = value
+        self._save_session_state()
+
+    def clear_real_image(self):
+        self.real_image_path = ""
+        if hasattr(self, "real_preview") and self.real_preview:
+            self.real_preview.source = ""
+            self.real_preview.reload()
+        if hasattr(self, "real_clear_btn") and self.real_clear_btn:
+            self.real_clear_btn.opacity = 0
+            self.real_clear_btn.disabled = True
+        self.slider_view.before_source = ""
+        self._save_session_state()
+        toast("Real Image cleared")
+
+    def clear_style_image(self):
+        self.style_image_path = ""
+        if hasattr(self, "style_preview") and self.style_preview:
+            self.style_preview.source = ""
+            self.style_preview.reload()
+        if hasattr(self, "style_clear_btn") and self.style_clear_btn:
+            self.style_clear_btn.opacity = 0
+            self.style_clear_btn.disabled = True
+        self._save_session_state()
+        toast("Style / Dress Image cleared")
 
     def select_aspect_ratio(self, ratio_key):
         self.selected_aspect_ratio = ratio_key
@@ -582,7 +648,7 @@ class AIStyleDressStudioApp(MDApp):
         )
         card.add_widget(
             MDLabel(
-                text="INTERNET STYLE DOWNLOADER (IMG2IMG REF)",
+                text="INTERNET STYLE DOWNLOADER",
                 font_style="Caption",
                 bold=True,
                 theme_text_color="Custom",
@@ -609,7 +675,7 @@ class AIStyleDressStudioApp(MDApp):
         card.add_widget(row)
 
         self.downloader_status = MDLabel(
-            text="Fetches reference style images locally for Image-to-Image mode.",
+            text="Downloaded dress images auto-load into the Right Style / Dress Image box.",
             font_style="Caption",
             theme_text_color="Secondary",
             adaptive_height=True,
@@ -739,7 +805,7 @@ class AIStyleDressStudioApp(MDApp):
         return box
 
     # ------------------------------------------------------------------
-    # 1. File / Photo Picking
+    # File / Photo Picking
     # ------------------------------------------------------------------
     def pick_gguf_model(self):
         if platform == "android":
@@ -880,6 +946,7 @@ class AIStyleDressStudioApp(MDApp):
         self.model_display_name = name
         self.model_progress.opacity = 0
         self.model_status_label.text = f"Loaded: {name} ({size_gb:.2f} GB)"
+        self._save_session_state()
         toast(f"Model ready: {name}")
 
     def _import_android_image_uri(self, uri, target):
@@ -913,15 +980,24 @@ class AIStyleDressStudioApp(MDApp):
         if hasattr(self, "real_preview") and self.real_preview:
             self.real_preview.source = path
             self.real_preview.reload()
+        if hasattr(self, "real_clear_btn") and self.real_clear_btn:
+            self.real_clear_btn.opacity = 1
+            self.real_clear_btn.disabled = False
         self.slider_view.before_source = path
+        self._save_session_state()
 
     def _set_style_image(self, path):
         self.style_image_path = path
-        if hasattr(self, "style_ref_label") and self.style_ref_label:
-            self.style_ref_label.text = f"Ref Style: {os.path.basename(path)}"
+        if hasattr(self, "style_preview") and self.style_preview:
+            self.style_preview.source = path
+            self.style_preview.reload()
+        if hasattr(self, "style_clear_btn") and self.style_clear_btn:
+            self.style_clear_btn.opacity = 1
+            self.style_clear_btn.disabled = False
+        self._save_session_state()
 
     # ------------------------------------------------------------------
-    # 3. Built-in Internet Style Downloader
+    # Internet Style Downloader
     # ------------------------------------------------------------------
     def fetch_style_from_url(self):
         url = (self.url_input.text or "").strip()
@@ -967,8 +1043,8 @@ class AIStyleDressStudioApp(MDApp):
         self.is_downloading = False
         self.download_style_btn.disabled = False
         self._set_style_image(path)
-        self.downloader_status.text = f"Saved & loaded ref: {os.path.basename(path)}"
-        toast("Style reference saved for img2img")
+        self.downloader_status.text = f"Saved & loaded into Style / Dress Image: {os.path.basename(path)}"
+        toast("Dress/style image loaded into Right Box")
 
     def _on_style_download_error(self, message):
         self.is_downloading = False
@@ -977,7 +1053,7 @@ class AIStyleDressStudioApp(MDApp):
         toast(f"Download failed: {message}")
 
     # ------------------------------------------------------------------
-    # 4. Offline Inference Engine Execution (img2img & txt2img)
+    # Offline Inference Engine Execution (img2img & txt2img)
     # ------------------------------------------------------------------
     def _resolve_sd_binary_path(self):
         candidates = []
@@ -1004,10 +1080,10 @@ class AIStyleDressStudioApp(MDApp):
 
         if mode == "img2img":
             if not self.real_image_path or not os.path.isfile(self.real_image_path):
-                toast("Upload a Real Image in the Left Panel first")
+                toast("Upload a Real Image on the left first")
                 return
-            if not prompt_text:
-                toast("Enter an Edit / Dress Prompt on the right")
+            if not prompt_text and not self.style_image_path:
+                toast("Enter an Edit / Dress Prompt or upload a Style / Dress Image")
                 return
         else:
             if not prompt_text:
@@ -1063,7 +1139,7 @@ class AIStyleDressStudioApp(MDApp):
                     "-i",
                     real_path,
                     "-p",
-                    prompt_text,
+                    prompt_text or "high fashion tailored outfit transfer, photorealistic",
                     "--strength",
                     "0.60",
                     "--steps",
@@ -1076,7 +1152,6 @@ class AIStyleDressStudioApp(MDApp):
                 if style_path and os.path.isfile(style_path):
                     cmd.extend(["--control-image", style_path])
             else:
-                # txt2img mode: prompt + aspect ratio dimensions only
                 cmd = [
                     sd_bin,
                     "-m",
@@ -1140,6 +1215,7 @@ class AIStyleDressStudioApp(MDApp):
         self.inference_progress.opacity = 0
         self.generated_image_path = output_path
         self.last_generation_mode = mode
+        # Note: real_image_path, style_image_path, and prompt_text_value remain persistently selected
         self._refresh_output_viewer()
         self.inference_status_label.text = f"Generated ({mode}): {os.path.basename(output_path)}"
         toast("Generation complete!")
@@ -1152,7 +1228,7 @@ class AIStyleDressStudioApp(MDApp):
         toast(f"Inference error: {message}")
 
     # ------------------------------------------------------------------
-    # 5. One-Click Download & Gallery Export
+    # One-Click Download & Gallery Export
     # ------------------------------------------------------------------
     def export_generated_image(self):
         if not self.generated_image_path or not os.path.isfile(self.generated_image_path):

@@ -1,6 +1,7 @@
 package com.example.studio
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import java.io.File
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val engineManager = StudioEngineManager(application.applicationContext)
+    private val prefs = application.getSharedPreferences("studio_session_prefs", Context.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
@@ -25,7 +27,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
     init {
+        restorePersistedSession()
         refreshEnvironmentStatus()
+    }
+
+    private fun restorePersistedSession() {
+        val modelPath = prefs.getString(KEY_MODEL_PATH, null)
+        val modelName = prefs.getString(KEY_MODEL_NAME, null)
+        val restoredModel = if (!modelPath.isNullOrBlank() && !modelName.isNullOrBlank()) {
+            val file = File(modelPath)
+            if (file.exists() && file.isFile) {
+                LoadedModelInfo(
+                    fileName = modelName,
+                    localPath = file.absolutePath,
+                    sizeBytes = file.length(),
+                )
+            } else null
+        } else null
+
+        val realPath = prefs.getString(KEY_REAL_IMAGE_PATH, null)
+        val restoredReal = realPath?.let { File(it) }?.takeIf { it.exists() && it.isFile }
+
+        val stylePath = prefs.getString(KEY_STYLE_IMAGE_PATH, null)
+        val restoredStyle = stylePath?.let { File(it) }?.takeIf { it.exists() && it.isFile }
+
+        val restoredPrompt = prefs.getString(KEY_EDIT_PROMPT, "") ?: ""
+
+        _uiState.update {
+            it.copy(
+                loadedModel = restoredModel,
+                realImageFile = restoredReal,
+                styleImageFile = restoredStyle,
+                editPrompt = restoredPrompt,
+            )
+        }
     }
 
     fun refreshEnvironmentStatus() {
@@ -61,6 +96,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(modelImportProgress = progress) }
             }
             result.onSuccess { info ->
+                prefs.edit()
+                    .putString(KEY_MODEL_PATH, info.localPath)
+                    .putString(KEY_MODEL_NAME, info.fileName)
+                    .apply()
                 _uiState.update {
                     it.copy(
                         loadedModel = info,
@@ -86,6 +125,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             engineManager.importImageFromUri(uri, "real")
                 .onSuccess { file ->
+                    prefs.edit().putString(KEY_REAL_IMAGE_PATH, file.absolutePath).apply()
                     _uiState.update { it.copy(realImageFile = file) }
                 }
                 .onFailure { err ->
@@ -94,24 +134,37 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun clearRealImage() {
+        prefs.edit().remove(KEY_REAL_IMAGE_PATH).apply()
+        _uiState.update { it.copy(realImageFile = null) }
+    }
+
     fun onStyleImagePicked(uri: Uri) {
         viewModelScope.launch {
             engineManager.importImageFromUri(uri, "style")
                 .onSuccess { file ->
+                    prefs.edit().putString(KEY_STYLE_IMAGE_PATH, file.absolutePath).apply()
                     _uiState.update { it.copy(styleImageFile = file) }
                 }
                 .onFailure { err ->
-                    _toastEvents.tryEmit(err.message ?: "Could not load style image.")
+                    _toastEvents.tryEmit(err.message ?: "Could not load style / dress image.")
                 }
         }
     }
 
+    fun clearStyleImage() {
+        prefs.edit().remove(KEY_STYLE_IMAGE_PATH).apply()
+        _uiState.update { it.copy(styleImageFile = null) }
+    }
+
     fun selectSavedStyle(file: File) {
+        prefs.edit().putString(KEY_STYLE_IMAGE_PATH, file.absolutePath).apply()
         _uiState.update { it.copy(styleImageFile = file) }
-        _toastEvents.tryEmit("Loaded style reference: ${file.name}")
+        _toastEvents.tryEmit("Loaded dress/style: ${file.name}")
     }
 
     fun onEditPromptChanged(value: String) {
+        prefs.edit().putString(KEY_EDIT_PROMPT, value).apply()
         _uiState.update { it.copy(editPrompt = value) }
     }
 
@@ -130,6 +183,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             engineManager.downloadStyleImage(url)
                 .onSuccess { savedFile ->
                     val styles = engineManager.listSavedStyles()
+                    prefs.edit().putString(KEY_STYLE_IMAGE_PATH, savedFile.absolutePath).apply()
                     _uiState.update {
                         it.copy(
                             isDownloadingStyle = false,
@@ -137,7 +191,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             downloadedStyles = styles,
                         )
                     }
-                    _toastEvents.tryEmit("Style downloaded for Image-to-Image mode.")
+                    _toastEvents.tryEmit("Style downloaded & loaded into Style / Dress box.")
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -166,8 +220,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _toastEvents.tryEmit("Upload a Real Image on the left first.")
                 return
             }
-            if (state.editPrompt.isBlank()) {
-                _toastEvents.tryEmit("Enter an Edit / Dress Prompt on the right.")
+            if (state.editPrompt.isBlank() && state.styleImageFile == null) {
+                _toastEvents.tryEmit("Enter an Edit / Dress Prompt or upload a Style / Dress Image.")
                 return
             }
         } else {
@@ -241,5 +295,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     _toastEvents.tryEmit(err.message ?: "Export failed.")
                 }
         }
+    }
+
+    private companion object {
+        const val KEY_MODEL_PATH = "model_path"
+        const val KEY_MODEL_NAME = "model_name"
+        const val KEY_REAL_IMAGE_PATH = "real_image_path"
+        const val KEY_STYLE_IMAGE_PATH = "style_image_path"
+        const val KEY_EDIT_PROMPT = "edit_prompt"
     }
 }

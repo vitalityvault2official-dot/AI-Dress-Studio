@@ -1,0 +1,6 @@
+{
+  "name": "AI Style & Dress Studio",
+  "description": "Offline AI fashion & dress transformation studio with local GGUF model loader, dual-panel workspace, internet style fetcher, interactive before/after slider, and gallery export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

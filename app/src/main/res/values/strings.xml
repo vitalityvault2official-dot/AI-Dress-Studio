@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">AI Style &amp; Dress Studio</string>
+    <string name="studio_subtitle">OFFLINE GGUF ATELIER • ARM64-V8A</string>
+    <string name="model_card_title">Offline AI Model (.gguf)</string>
+    <string name="model_load_button">Load .GGUF Model</string>
+    <string name="model_change_button">Change Model</string>
+    <string name="model_not_loaded">No local GGUF model loaded</string>
+    <string name="model_helper_hint">Pick your local model (e.g. Dress_Editor_Mobile_Q4_0.gguf) via Storage Access</string>
+    <string name="mode_img2img">Image to Image</string>
+    <string name="mode_txt2img">Text to Image</string>
+    <string name="panel_real_title">Real Image</string>
+    <string name="panel_real_empty">Tap to upload photo from Gallery</string>
+    <string name="panel_prompt_title">Edit / Dress Prompt</string>
+    <string name="prompt_img2img_placeholder">Describe how to edit the uploaded photo (e.g., emerald silk evening gown, studio lighting)</string>
+    <string name="prompt_txt2img_label">Text-to-Image Prompt</string>
+    <string name="prompt_txt2img_placeholder">Describe a brand new fashion or dress image to generate from scratch using only text…</string>
+    <string name="aspect_ratio_label">Aspect Ratio</string>
+    <string name="ref_style_optional">Optional Style Reference</string>
+    <string name="ref_style_pick">Pick Ref</string>
+    <string name="downloader_title">Internet Style Downloader</string>
+    <string name="downloader_url_label">Image URL (.jpg, .png, .webp)</string>
+    <string name="downloader_url_placeholder">https://example.com/reference-dress.jpg</string>
+    <string name="downloader_fetch_button">Fetch &amp; Load</string>
+    <string name="generate_button">Generate Offline</string>
+    <string name="generating_status">Running stable-diffusion.cpp arm64-v8a engine…</string>
+    <string name="comparison_title">Before / After Comparison</string>
+    <string name="txt2img_preview_title">Generated Output Preview</string>
+    <string name="txt2img_preview_empty">Enter a text prompt and tap Generate Offline to render a new image</string>
+    <string name="comparison_before">BEFORE</string>
+    <string name="comparison_after">AFTER</string>
+    <string name="comparison_empty">Upload a Real Image and generate an edit to compare interactively</string>
+    <string name="export_button">Download Generated Image</string>
+    <string name="export_hint">Saves PNG to Download/AI_Style_Studio &amp; Pictures/AI_Style_Studio</string>
+    <string name="pick_photo_cd">Pick image from gallery</string>
+</resources>

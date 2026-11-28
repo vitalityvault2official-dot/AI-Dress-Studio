@@ -64,7 +64,7 @@ class StudioEngineManager(private val context: Context) {
 
             resolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(destFile).use { output ->
-                    val buffer = ByteArray(4 * 1024 * 1024) // 4 MB streaming buffer
+                    val buffer = ByteArray(4 * 1024 * 1024)
                     var totalCopied = 0L
                     while (true) {
                         val read = input.read(buffer)
@@ -139,6 +139,19 @@ class StudioEngineManager(private val context: Context) {
             }
         }
 
+    private fun prepareResizedImage(sourcePath: String, maxDim: Int = 512): String {
+        val srcFile = File(sourcePath)
+        val bmp = BitmapFactory.decodeFile(srcFile.absolutePath) ?: return sourcePath
+        val resized = Bitmap.createScaledBitmap(bmp, maxDim, maxDim, true)
+        if (resized != bmp) bmp.recycle()
+        val outFile = File(inputsDir, "norm_${System.currentTimeMillis()}.png")
+        FileOutputStream(outFile).use { fos ->
+            resized.compress(Bitmap.CompressFormat.PNG, 95, fos)
+        }
+        resized.recycle()
+        return outFile.absolutePath
+    }
+
     suspend fun runOfflineInference(
         mode: GenerationMode,
         modelPath: String,
@@ -162,47 +175,58 @@ class StudioEngineManager(private val context: Context) {
 
             val prefix = if (mode == GenerationMode.IMG2IMG) "img2img" else "txt2img"
             val outputFile = File(outputsDir, "${prefix}_${System.currentTimeMillis()}.png")
+            val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6).toString()
 
             val command = if (mode == GenerationMode.IMG2IMG) {
                 require(!realImagePath.isNullOrBlank() && File(realImagePath).exists()) {
                     "Real Image file is required for Image-to-Image mode."
                 }
+                val safeInputPath = prepareResizedImage(realImagePath, 512)
                 mutableListOf(
                     binaryPath,
+                    "-M", "img2img",
                     "-m", modelPath,
-                    "-i", realImagePath,
-                    "-p", prompt.ifBlank { "high fashion tailored outfit transfer, photorealistic" },
-                    "--strength", "0.60",
-                    "--steps", "20",
-                    "--cfg-scale", "7.0",
+                    "-i", safeInputPath,
+                    "-p", prompt.ifBlank { "wearing the exact fashion outfit, realistic fabric folds, studio lighting, photorealistic" },
+                    "--strength", "0.62",
+                    "--steps", "12",
+                    "--cfg-scale", "6.5",
+                    "-W", "512",
+                    "-H", "512",
+                    "--vae-tiling",
+                    "--clip-on-cpu",
+                    "-t", cpuThreads,
                     "-o", outputFile.absolutePath,
-                ).apply {
-                    if (!styleImagePath.isNullOrBlank() && File(styleImagePath).exists()) {
-                        add("--control-image")
-                        add(styleImagePath)
-                    }
-                }
+                )
             } else {
                 mutableListOf(
                     binaryPath,
                     "-m", modelPath,
-                    "-p", prompt,
-                    "-W", aspectRatio.width.toString(),
-                    "-H", aspectRatio.height.toString(),
-                    "--steps", "20",
-                    "--cfg-scale", "7.0",
+                    "-p", prompt.ifBlank { "fashion model wearing designer dress, photorealistic, high detail" },
+                    "-W", "512",
+                    "-H", "512",
+                    "--steps", "12",
+                    "--cfg-scale", "6.5",
+                    "--vae-tiling",
+                    "--clip-on-cpu",
+                    "-t", cpuThreads,
                     "-o", outputFile.absolutePath,
                 )
             }
 
-            onProgress(0.08f, "Launching stable-diffusion.cpp (${mode.label})...")
+            onProgress(0.08f, "Launching offline GGUF engine (${mode.label})...")
             val process = ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .start()
 
+            val logTail = ArrayDeque<String>()
             val stepRegex = Regex("(\\d+)\\s*/\\s*(\\d+)")
             process.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach { line ->
+                    if (line.isNotBlank()) {
+                        if (logTail.size >= 6) logTail.removeFirst()
+                        logTail.addLast(line.trim())
+                    }
                     val match = stepRegex.find(line)
                     if (match != null) {
                         val current = match.groupValues[1].toFloatOrNull() ?: 0f
@@ -216,7 +240,8 @@ class StudioEngineManager(private val context: Context) {
 
             val exitCode = process.waitFor()
             if (exitCode != 0 || !outputFile.exists() || outputFile.length() == 0L) {
-                error("stable-diffusion.cpp exited with code $exitCode.")
+                val detail = logTail.joinToString(" | ").ifBlank { "No stderr output" }
+                error("Engine exited ($exitCode): $detail")
             }
             outputFile
         }
@@ -236,7 +261,6 @@ class StudioEngineManager(private val context: Context) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val resolver = context.contentResolver
 
-                        // 1) Download/AI_Style_Studio
                         val dlValues = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                             put(MediaStore.Downloads.MIME_TYPE, "image/png")
@@ -252,7 +276,6 @@ class StudioEngineManager(private val context: Context) {
                             savedLocations.add("/storage/emulated/0/Download/AI_Style_Studio/$fileName")
                         }
 
-                        // 2) Pictures/AI_Style_Studio
                         val picValues = ContentValues().apply {
                             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                             put(MediaStore.Images.Media.MIME_TYPE, "image/png")

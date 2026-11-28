@@ -184,7 +184,7 @@ class StudioEngineManager(private val context: Context) {
                 val safeInputPath = prepareResizedImage(realImagePath, 512)
                 mutableListOf(
                     binaryPath,
-                    "-M", "img2img",
+                    "-M", "img_gen",
                     "-m", modelPath,
                     "-i", safeInputPath,
                     "-p", prompt.ifBlank { "wearing the exact fashion outfit, realistic fabric folds, studio lighting, photorealistic" },
@@ -201,6 +201,7 @@ class StudioEngineManager(private val context: Context) {
             } else {
                 mutableListOf(
                     binaryPath,
+                    "-M", "img_gen",
                     "-m", modelPath,
                     "-p", prompt.ifBlank { "fashion model wearing designer dress, photorealistic, high detail" },
                     "-W", "512",

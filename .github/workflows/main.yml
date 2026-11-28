@@ -40,7 +40,9 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a
           SD_BIN=$(find . -maxdepth 3 -type f \( -name "sd-cli" -o -name "sd" \) | head -n 1)
           cp "$SD_BIN" $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libsd_arm64.so
-          chmod +x $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libsd_arm64.so
+          OMP_LIB=$(find $GITHUB_WORKSPACE/android-ndk-r25b -name "libomp.so" | grep "aarch64" | head -n 1)
+          cp "$OMP_LIB" $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libomp.so
+          chmod +x $GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/*.so
 
       - name: Build Debug APK
         run: gradle assembleDebug
